@@ -1,6 +1,6 @@
 # Digital Pathology WSI Analysis and Domain Bias Study
 
-This repository provides a full pipeline for whole-slide image (WSI) data exploration, patch filtering, multi-model feature extraction, model evaluation, and Lambda GRL adversarial training analysis in digital pathology. Some scripts load pathology foundation models (e.g. CONCH, UNI, Phikon) at runtime; see section 5 for which models are used and where they are loaded from.
+This repository provides a full pipeline for whole-slide image (WSI) data exploration, patch filtering, multi-model feature extraction, model evaluation, Lambda GRL adversarial training analysis, and robustness index (RI / Delta RI) computation in digital pathology. Some scripts load pathology foundation models (e.g. CONCH, UNI, Phikon) at runtime; see section 5 for which models are used and where they are loaded from.
 
 
 ## Environment Setup
@@ -21,6 +21,7 @@ Some scripts depend on external model code and pretrained weights. The following
 | `multi_model_feature_extractor.py` | UNI, UNI2-H, MUSK, TITAN, CONCH, VIRCHOW, etc. | Corresponding subdirs and `timm`, `transformers`; CONCH path as above |
 | `model_evaluation.py` | None | Uses pre-extracted features and CV splits only |
 | `lambda_grl_analysis.py` | None | Uses feature dirs and meta CSV only |
+| `calculate_robustness_index.py` | None | Reads `lambda_grl_analysis` output (JSON + summary MD) |
 
 CONCH: put the CONCH repo in `CONCH/` and weights in `checkpoints/conch/pytorch_model.bin`. UNI/UNI2-H can be loaded via `timm` from Hugging Face or from local `UNI/` and `./UNI/assets/ckpts/`. MUSK, TITAN, VIRCHOW need their repos at repo root (e.g. `MUSK/`, `TITAN/`, `VIRCHOW/`) and their own installation steps.
 
@@ -59,6 +60,28 @@ For `data_exploration.py` the CSV must have a `filename` column; the script pars
 Running `wsi_patch_filter.py` writes `results/wsi_patch_filter_<timestamp>/` with `conch_filtered_patches.csv` (filtered patch list) and `cv_splits/` (5-fold splits at WSI level, so no WSI appears in both train and test). Multi-model feature extraction, model evaluation, and Lambda GRL analysis all use this output directory and CSV.
 
 ## Running the Scripts
+
+You can run steps via the shell script `run.sh` after setting paths (edit the script or export env vars):
+
+```bash
+export WSI_DIR=/path/to/wsi
+export COORD_DIR=/path/to/patch_coords
+export LABEL_FILE=/path/to/labels.csv
+export DATASET=tcga-brca
+# After wsi_patch_filter, set RESULT_DIR to the timestamped output dir, or use "latest"
+export RESULT_DIR=latest
+
+./run.sh data_exploration
+./run.sh wsi_patch_filter
+./run.sh verify_cv
+./run.sh feature_extract              # default: --model conch
+./run.sh feature_extract --all_models
+./run.sh model_evaluation
+./run.sh lambda_grl
+./run.sh robustness                   # optional: pass results dir, e.g. lambda_grl_analysis
+```
+
+Or call the Python scripts directly as below.
 
 Data exploration — distribution stats and plots over labels and WSI/patch data:
 
@@ -110,6 +133,14 @@ python lambda_grl_analysis.py --meta_path results/wsi_patch_filter_<timestamp>/c
 
 Optional: `--cv_splits_dir`, `--original_patches_csv`, `--lambda_range`, and other training/device/output args.
 
+Robustness index — compute RI and Delta RI from lambda_grl results. Expects `lambda_grl_results_*.json` and `lambda_grl_summary_*.md` in the results dir (default: `lambda_grl_analysis`):
+
+```bash
+python calculate_robustness_index.py --results_dir lambda_grl_analysis --metric auc
+```
+
+Writes `robustness_index_<metric>.json`, `.csv`, plots, and a summary report. Use `--metric acc` for accuracy-based RI.
+
 ## Recommended Pipeline Order
 
 1. Data exploration (`data_exploration.py`) to confirm labels and paths.
@@ -118,17 +149,20 @@ Optional: `--cv_splits_dir`, `--original_patches_csv`, `--lambda_range`, and oth
 4. Feature extraction (`multi_model_feature_extractor.py`).
 5. Evaluation (`model_evaluation.py`).
 6. GRL analysis (`lambda_grl_analysis.py`).
+7. Robustness index (`calculate_robustness_index.py`) on the lambda_grl output.
 
 ## Directory Structure
 
 ```
 .
+├── run.sh                  # convenience runner (see "Running the Scripts")
 ├── data_exploration.py
 ├── wsi_patch_filter.py
 ├── verify_cv_dataset.py
 ├── multi_model_feature_extractor.py
 ├── model_evaluation.py
 ├── lambda_grl_analysis.py
+├── calculate_robustness_index.py
 ├── requirements.txt
 ├── README.md
 ├── config.yaml              # optional wsi_patch_filter config
